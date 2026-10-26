@@ -1,0 +1,81 @@
+//
+// Created by c4ner on 10/4/2026.
+//
+
+#ifndef INC_1_SEMESTR_GAMEWORLD_H
+#define INC_1_SEMESTR_GAMEWORLD_H
+#include <memory>
+#include <vector>
+
+#include "IDrawable.h"
+#include "IGameObject.h"
+#include "IUpdatable.h"
+#include "Target.h"
+#include <unordered_map>
+
+
+class GameWorld {
+
+    const float CELL_SIZE = 20.0f;
+
+    std::vector<IDrawable*> _renderObjects; //observed, сирі показники
+    std::vector<IUpdatable*> _updatedObjects;
+    std::vector<std::unique_ptr<IGameObject>> _gameObjectsALL;
+    std::vector<std::unique_ptr<IGameObject>> _pendingObjects;
+
+    struct Key {
+        int x{};
+        int y{};
+        int z{};
+
+        //як порівн клбчі
+        bool operator==(const Key &other) const {
+            return x == other.x && y == other.y && z == other.z;
+        }
+    };
+    //хеш з трох чисел йопта
+    struct KeyHash {
+        std::size_t operator()(const Key &k) const { //генер чисел через мапу
+            return std::hash<int>()(k.x) ^ (std::hash<int>()(k.y) << 1) ^ (std::hash<int>()(k.z) << 2);
+        }
+    };
+
+    std::unordered_map<Key, std::vector<IGameObject*>, KeyHash> _grip;
+
+    struct SpatialObj {
+        IUpdatable* logic{};
+        IDrawable* body{};
+        IGameObject* baseObj{};
+    };
+    std::vector<SpatialObj> _spatialObjs;
+
+    bool _needsCleanup = false;
+
+public:
+    GameWorld();
+    ~GameWorld();
+
+    void AddObject(std::unique_ptr<IGameObject> obj);
+
+    void Update(float deltaTime);
+    //void Draw() const;
+    void Destroy();
+
+    void SetTarget(Target* target_);
+    void ApplyChanges();
+
+    Target* _target = nullptr;
+
+    struct HitResult {
+        RayCollision collision;
+        IGameObject* gameObject;
+    };
+    [[nodiscard]] HitResult GetClosestCollision(const Ray &ray);
+     [[nodiscard]] const std::vector<std::unique_ptr<IGameObject>>& GetAllObjects() const;
+    [[nodiscard]] const std::vector<IDrawable*>& GetRenderables() const;
+
+    void DestroyObjects(IGameObject* obj);
+};
+
+
+#endif //INC_1_SEMESTR_GAMEWORLD_H
