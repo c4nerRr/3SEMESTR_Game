@@ -59,11 +59,11 @@ void pre_main::Run() {
                 case AppState::GAME:
                 {
                     ProfilerTIME::ScopeMarker updMarker("Upd_Logic", _profiler);
+
                     _console->Update();
-                    _world.Update(deltaTime); //обнове і спавнера і ворогів
+                    _world.Update(deltaTime);
                     _logger.Update(deltaTime);
                 }
-
                 break;
 
                 case AppState::EDITOR:
@@ -75,8 +75,12 @@ void pre_main::Run() {
                 default:
                 _logger.Log("ERROR!!!!-> PREMAIN");
                 break;
-        }
-            _world.ApplyChanges();
+                 }
+
+            //обробка за час якщо за час апдейту вороги змістились/заспавнились ше раз
+                _world.ApplyChanges();
+                _world.SyncSpatialGrid(); //записати актуальне положення обжектів у сєтку
+            //---------------------------------------
 
 
             {
@@ -86,7 +90,9 @@ void pre_main::Run() {
                 BeginMode3D(_camera.GetCamera()); //через получятєля
 
                 //_world.Draw();
-                _render.Draw(_world.GetRenderables(), _camera.GetCamera());
+               // _render.Draw(_world.GetRenderables(), _camera.GetCamera());
+                _render.Draw(_world.GetRenderables(_camera.GetCamera(), 200.0f), _camera.GetCamera());
+                _world.DrawDebugGrid();
 
                 EndMode3D();
                 _render.Намалювати();

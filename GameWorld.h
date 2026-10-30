@@ -16,6 +16,7 @@
 
 class GameWorld {
 
+    bool _needGridDraw = false;
     const float CELL_SIZE = 20.0f;
 
     std::vector<IDrawable*> _renderObjects; //observed, сирі показники
@@ -42,14 +43,19 @@ class GameWorld {
 
     std::unordered_map<Key, std::vector<IGameObject*>, KeyHash> _grip;
 
-    struct SpatialObj {
-        IUpdatable* logic{};
-        IDrawable* body{};
-        IGameObject* baseObj{};
+    struct SpatialObj { //щою не бігати постійно і не питати у ворога шо він може
+        IUpdatable* logic{}; //можливість ходити
+        IDrawable* body{}; //кості
+        IGameObject* baseObj{}; //щоб покласти в потрібний _гріп
+
+        Key minCell{}; //від мін селл до макс лежать ячєйкі які ВЖЕ записані.
+        Key maxCell{};
+        //напр. по осі Х об'єкт займає пространство від 19 до 21, розмір - 20. значить затрагує 0 і 1
     };
     std::vector<SpatialObj> _spatialObjs;
 
     bool _needsCleanup = false;
+
 
 public:
     GameWorld();
@@ -75,6 +81,12 @@ public:
     [[nodiscard]] const std::vector<IDrawable*>& GetRenderables() const;
 
     void DestroyObjects(IGameObject* obj);
+
+   std::vector<IDrawable*> GetRenderables(const Camera3D& camerd, float viewDist);
+
+    void SyncSpatialGrid();
+    void DrawDebugGrid() const;
+    void SetActiveObj(const std::vector<IDrawable*>& visible);
 };
 
 

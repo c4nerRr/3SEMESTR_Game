@@ -58,6 +58,8 @@ class Render {
     void ClearCpuDepthBuffer() const;
     void RasterizeAABB(const BoundingBox& box, const Camera3D& camera) const;
     bool IsAABBOccluded(const BoundingBox& box, const Camera3D& camera) const;
+
+    std::vector<IDrawable*> Visible(const std::vector<IDrawable*>& renderOng, const Camera3D& camera) const;
 };
 
 

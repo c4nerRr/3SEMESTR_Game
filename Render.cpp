@@ -91,8 +91,18 @@ Render::Render() = default;
 Render::~Render() = default;
 
 void Render::Draw(const std::vector<IDrawable *> &renderObj, const Camera3D &camera) const {
+    auto visible = Visible(renderObj, camera);
+
+    for (auto* obj : visible) {
+        obj->Draw();
+    }
+}
+
+std::vector<IDrawable*> Render::Visible( const std::vector<IDrawable*>& renderObj, const Camera3D& camera) const {
+
     ClearCpuDepthBuffer();
 
+    std::vector<IDrawable*> vis;
     Camera3D tempCamera = camera;
 
     const Matrix view = GetCameraMatrix(tempCamera);
@@ -118,9 +128,10 @@ void Render::Draw(const std::vector<IDrawable *> &renderObj, const Camera3D &cam
             ++_unvisibleObjectsCount;
             continue;
         }
-        obj->Draw();
+        vis.push_back(obj);
         ++_visibleObjCount;
     }
+    return vis;
 }
 
 void Render::ExtractFrustumPlanes(const Matrix &m) const {
