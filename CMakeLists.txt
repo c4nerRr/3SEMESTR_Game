@@ -51,5 +51,12 @@ add_executable(1_SEMESTR main.cpp
         Render.h
         OccluderPlane.cpp
         OccluderPlane.h
+        PhysicsWorld.cpp
+        PhysicsWorld.h
+        IPhysical.h
+        PhysBall.cpp
+        PhysBall.h
+        PhysBox.cpp
+        PhysBox.h
 )
 target_link_libraries(1_SEMESTR PRIVATE raylib)

@@ -21,7 +21,8 @@ private:
     float  moveSpeed = 20.0f;
 
     InputManager& _inputManager;
-    Target* _target = nullptr;
+    float lookSensitivity = 0.15f;
+    //Target* _target = nullptr;
 
 public:
     GameCamera(Vector3 position, Vector3 target, Vector3 up, Logger& logger, InputManager& _input);
@@ -30,7 +31,7 @@ public:
     [[nodiscard]] Camera3D GetCamera() const;
     void Update(float deltaTime);
 
-    void SetTarget(Target* target_);
+    //void SetTarget(Target* target_);
     void SetPosition(Vector3 position_);
 
 };

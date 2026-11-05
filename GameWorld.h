@@ -13,11 +13,16 @@
 #include "Target.h"
 #include <unordered_map>
 
+#include "IPhysical.h"
+#include "PhysicsWorld.h"
+
 
 class GameWorld {
 
     bool _needGridDraw = false;
     const float CELL_SIZE = 20.0f;
+
+    PhysicsWorld& _phys;
 
     std::vector<IDrawable*> _renderObjects; //observed, сирі показники
     std::vector<IUpdatable*> _updatedObjects;
@@ -56,9 +61,16 @@ class GameWorld {
 
     bool _needsCleanup = false;
 
+    struct PhysicsLink {
+        IGameObject* obj{}; //чий це фіз обжект
+        IPhysical* phys{}; //через кого передати розрах позицію
+        PhysicsWorld::PhyscBody* body{}; //звідки взяти позицію розраховану
+    };
+    std::vector<PhysicsLink> _physicsLinks;
+
 
 public:
-    GameWorld();
+    explicit GameWorld(PhysicsWorld& physicsWorld);
     ~GameWorld();
 
     void AddObject(std::unique_ptr<IGameObject> obj);
@@ -85,6 +97,8 @@ public:
    std::vector<IDrawable*> GetRenderables(const Camera3D& camerd, float viewDist);
 
     void SyncSpatialGrid();
+    void SyncPhysics();
+
     void DrawDebugGrid() const;
     void SetActiveObj(const std::vector<IDrawable*>& visible);
 };

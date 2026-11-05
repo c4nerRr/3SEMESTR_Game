@@ -93,6 +93,14 @@ bool InputManager::Press5() {
    return IsKeyPressed(KEY_FIVE);
 }
 
+bool InputManager::PressSpace() {
+   return !_ignore && IsKeyPressed(KEY_SPACE);
+}
+
+bool InputManager::IsGameInputIgnored() {
+   return _ignore;
+}
+
 
 bool InputManager::PressLeftButtonMouse() {
    return IsMouseButtonPressed(MOUSE_LEFT_BUTTON);

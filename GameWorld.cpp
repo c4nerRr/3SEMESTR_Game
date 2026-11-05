@@ -12,9 +12,14 @@
 #include <unordered_set>
 
 
-GameWorld::GameWorld() = default;
+GameWorld::GameWorld(PhysicsWorld &physicsWorld) : _phys(physicsWorld) {
+}
 
-GameWorld::~GameWorld() = default;
+GameWorld::~GameWorld() {
+    for (const auto& link : _physicsLinks) {
+        _phys.DestroyBody(link.body); //при видаленні міра видал всі тіла. не потрібно зовні видаляти пов'язані тіла. їх життєвим циклом тут управляє гв
+    }
+}
 
 void GameWorld::AddObject(std::unique_ptr<IGameObject> obj) {
     _pendingObjects.push_back(std::move(obj));
@@ -41,6 +46,14 @@ void GameWorld::Destroy() {
     if (!_needsCleanup) {
         return;
     }
+
+    std::erase_if(_physicsLinks, [this](const PhysicsLink& link) {
+        if (!link.obj->IsDestroyed()) {
+            return false;
+        }
+        _phys.DestroyBody(link.body);
+        return true;
+    });
 
     std::erase_if(_updatedObjects, [](IUpdatable* obj) {
         return dynamic_cast<IGameObject*>(obj)->IsDestroyed();
@@ -72,6 +85,19 @@ void GameWorld::SetTarget(Target *target_) {
 
 void GameWorld::ApplyChanges() {
     for (auto& obj : _pendingObjects) {
+        if (obj->IsDestroyed()) {
+            continue;
+        }
+        if (auto* phys = dynamic_cast<IPhysical*>(obj.get())) {
+            auto* body = _phys.CreateBody(phys->GetPhysicsConfig());
+
+            if (!body) {
+                continue;
+            }
+
+            _physicsLinks.push_back({obj.get(), phys, body});
+        }
+
         auto upd = dynamic_cast<IUpdatable*>(obj.get());
         auto draw = dynamic_cast<IDrawable*>(obj.get());
 
@@ -93,6 +119,7 @@ void GameWorld::ApplyChanges() {
                     }
                 }
             }
+
             _spatialObjs.push_back({upd, draw, obj.get(), {x, y, z}, {X, Y, Z}}); //запонили поля СпатіалОбє в порядку їх обнов
             //апд - логік, драв - боді, обж.гет - бейзобж, х у з - мінСЕлл, Х У З - макс сел
             _renderObjects.push_back(draw);
@@ -225,6 +252,12 @@ void GameWorld::SyncSpatialGrid() {
         }
         obj.minCell = newMin;
         obj.maxCell = newMax;
+    }
+}
+
+void GameWorld::SyncPhysics() {
+    for (const auto& link : _physicsLinks) {
+        link.phys->SetPhysicsPosition(link.body->position, link.body->orientation);
     }
 }
 

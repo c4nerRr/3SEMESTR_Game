@@ -36,7 +36,10 @@ class InputManager {
     bool Press4();
     bool Press5();
 
+    bool PressSpace();
 
+
+    bool IsGameInputIgnored();
     bool PressLeftButtonMouse();
     bool PressRightButtonMouse();
 

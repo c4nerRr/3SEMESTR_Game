@@ -27,14 +27,18 @@ class pre_main {
     GameCamera _camera;
     ProfilerTIME _profiler{};
     ConfigManager_FOR1_DOP _config;
+    PhysicsWorld _phys;
     std::unique_ptr<Console> _console;
 
-    GameWorld _world;
+    GameWorld _world{_phys};
     Model _enemyModel{};
 
     WorldEditor _worldEditor;
 
     Render _render{};
+
+    Model _ballModel{};
+    Model _boxModel{};
 
     public:
         pre_main();

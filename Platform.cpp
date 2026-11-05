@@ -11,6 +11,9 @@ Platform::~Platform() = default;
 
 
 void Platform::Draw() const {
+
+    const float mainWidth = 100.0f;  // используй и для ширины основного пола
+
     if (!_isOptimize) { //NOLINT
         for (int x = -50; x < 50; x++) {
             for (int z = -50; z < 50; z++) {
@@ -22,6 +25,8 @@ void Platform::Draw() const {
     else {
         DrawCube(Vector3{0.0f, -1.0f, 0.0f}, 100.0f, 1.0f, 100.0f, GRAY);
         DrawCubeWires({0.0f, -1.0f, 0.0f}, 100.0f, 1.0f, 100.0f, GRAY);
+
+
     }
 }
 
