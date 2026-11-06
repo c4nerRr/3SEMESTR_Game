@@ -6,7 +6,7 @@
 
 #include <algorithm>
 #include <complex>
-#include <float.h>
+#include <cfloat>
 
 #include "raymath.h"
 
@@ -102,6 +102,28 @@ namespace {
         const float k = a.invertMass + b.invertMass + Dot(ra, Vector3Transform(ra, a.invInertiaTensorWorld)) + Dot(rb, Vector3Transform(rb, b.invInertiaTensorWorld));
         return k > 0.0f ? 1.0f / k : 0.0f;
     }
+
+    Vector3 GetSupport (const Body& body, Vector3 dir) {
+        if (body.config.vertices.empty()) {
+            return body.position;
+        }
+        float maxDot = -FLT_MAX;
+        Vector3 bestVertex = body.position;
+
+        for (const auto& i : body.config.vertices) {
+            Vector3 v = Vector3RotateByQuaternion(i, body.orientation);
+            Vector3 worldPos = Add(body.position, v);
+
+            //скалярний добуток. показує, наскільки сильно точка "стирчить" у напрямку dir
+            float currentDot = Dot(worldPos, dir);
+
+            if (currentDot > maxDot) {
+                maxDot = currentDot;
+                bestVertex = worldPos;
+            }
+        }
+        return bestVertex;
+    }
 }
 
 
@@ -141,7 +163,7 @@ BoundingBox PhysicsWorld::GetBodyBounds(const PhyscBody &body) const { //для 
 
         extent = {radius, radius, radius};
     }
-    else {
+    else if (body.config.type == PhysicsObject::Type::box) {
         //AABB повернутої коробки  extent_k = sum_i |u_i[k]| * e_i
         const Obb obb = MakeObb(body);
         for (int i = 0; i < 3; i++) {
@@ -149,6 +171,23 @@ BoundingBox PhysicsWorld::GetBodyBounds(const PhyscBody &body) const { //для 
             extent.y += std::abs(obb.u[i].y) * obb.e[i];
             extent.z += std::abs(obb.u[i].z) * obb.e[i];
         }
+    }
+    else if (body.config.type == PhysicsObject::Type::convex) {
+
+        if (body.config.vertices.empty() ) {
+            return {body.position, body.position};
+        }
+
+        Vector3 minP = { FLT_MAX, FLT_MAX, FLT_MAX};
+        Vector3 maxP = { -FLT_MAX, -FLT_MAX, -FLT_MAX};
+        for (auto& i : body.config.vertices) {
+            auto v = Vector3RotateByQuaternion(i, body.orientation);
+           Vector3 worldPos = Add(body.position, v);
+
+            minP = Vector3Min(minP, worldPos);
+            maxP = Vector3Max(maxP, worldPos);
+        }
+        return {minP, maxP};
     }
     const Vector3 min = Vector3Subtract(body.position, extent);
     const Vector3 max = Vector3Add(body.position, extent);
@@ -429,6 +468,131 @@ void PhysicsWorld::ResolveBoxPair(const BodyPair &pair) {
 
     ApplyContactImpulse(a, b, point, bestN, bestPen);
 }
+
+void PhysicsWorld::ResolveConvexPair(const BodyPair &pair) {
+    auto& a = *pair.first;
+    auto& b = *pair.second;
+
+    float bestPen = FLT_MAX; //мін значення проникнення
+    Vector3 bestN{};
+
+    auto testAxis = [&](Vector3 axis) {
+        if (Len(axis)< 1e-4f) {
+            return true;
+        }
+        axis = Mul(axis, 1.0f / Len(axis)); //нормалізація
+
+        Vector3 pMaxA = GetSupport(a, axis);
+        Vector3 pMinA = GetSupport(a, Neg(axis));
+        Vector3 pMaxB = GetSupport(b, axis);
+        Vector3 pMinB = GetSupport(b, Neg(axis));
+
+        float maxA = Dot(pMaxA, axis);
+        float minA = Dot(pMinA, axis);
+        float maxB = Dot(pMaxB, axis);
+        float minB = Dot(pMinB, axis);
+
+        if (maxA < minB || maxB < minA) {
+            return false; //нема зіткнення
+        }
+
+        float overlap1 = maxA - minB; //якшо нема дірки, значить вони вмялись. рахуємо глибину
+        float overlap2 = maxB - minA;
+        float pen = std::min(overlap1, overlap2);
+
+        if (pen < bestPen) {
+            bestPen = pen;
+            Vector3 centerDir = Sub(a.position, b.position);
+            bestN = (Dot(centerDir, axis) > 0.0f ? axis : Neg(axis));
+        }
+        return true;
+    };
+    for (const auto& n : a.config.normals) {
+        Vector3 worldN = Vector3RotateByQuaternion(n, a.orientation);
+        if (!testAxis(worldN)) {
+            return;
+        }
+    }
+    for (const auto& n : b.config.normals) {
+        Vector3 worldN = Vector3RotateByQuaternion(n, b.orientation);
+        if (!testAxis(worldN)) {
+            return;
+        }
+    }
+    if (bestPen == FLT_MAX) {
+        return;
+    }
+
+    int bestFaceA = -1;
+    int bestFaceB = -1;
+    int count{};
+    float maxDot = -FLT_MAX;
+    for (const auto& n : a.config.faces) {
+        Vector3 w = Vector3RotateByQuaternion(n.normal, a.orientation);
+        auto y = Dot(w, bestN);
+
+        if (y > maxDot) {
+            maxDot = y;
+            bestFaceA = count;
+        }
+        count++;
+    }
+    count = 0;
+    float minDot = FLT_MAX;
+    for (const auto& n : b.config.faces) {
+        Vector3 w = Vector3RotateByQuaternion(n.normal, b.orientation);
+        auto y = Dot(w, bestN);
+        if (y < minDot) {
+            minDot = y;
+            bestFaceB = count;
+        }
+        count++;
+    }
+    _scratchfPoky.clear();
+    _scratchPoly.clear();
+
+    const auto& FACEBBLIAAA = b.config.faces[bestFaceB];
+    for (auto u : FACEBBLIAAA.vertexIndices) {
+        auto locVertex = b.config.vertices[u];
+        auto rot = Vector3RotateByQuaternion(locVertex, b.orientation);
+        auto pos = Add(b.position, rot);
+        _scratchfPoky.push_back(pos);
+    }
+
+    const auto& FACEAAAA = a.config.faces[bestFaceA];
+    for (auto u : FACEAAAA.vertexIndices) {
+        auto locVertex = a.config.vertices[u];
+        auto rot = Vector3RotateByQuaternion(locVertex, a.orientation);
+        auto pos = Add(a.position, rot);
+        _scratchPoly.push_back(pos);
+    }
+
+    for (size_t i = 0; i < _scratchfPoky.size(); ++i) {
+        auto v1 = _scratchfPoky[i];
+        auto v2 = _scratchfPoky[(i+1)%_scratchfPoky.size()];
+        auto edge = Sub(v2, v1);
+
+        auto wallNorm = Vector3Normalize(Cross(edge, bestN));
+        auto d = Dot(wallNorm, v1);
+
+        _scratchPoly = ClipPolygon(_scratchPoly, wallNorm, d);
+    }
+
+    auto refPoint = _scratchfPoky[0];
+    auto refNormal = Vector3RotateByQuaternion(a.config.faces[bestFaceA].normal, a.orientation);
+
+    for (const auto& n : _scratchPoly) {
+        auto diff = Sub(n, refPoint);
+        auto dist = Dot(diff, refNormal);
+
+        if (dist <= 0.0001f) {
+            auto depth = -dist;
+            ApplyContactImpulse(a,b, n,bestN,depth); //n - де вдарился, бестН - ось виштовхування, депз - наскільки глибоко
+        }
+    }
+}
+
+
 
 void PhysicsWorld::ResolveBoxSphere(const BodyPair &pair) {
     PhyscBody* boxBody = pair.first;
@@ -759,8 +923,14 @@ void PhysicsWorld::StepFixed(const float dt) {
         else if (typA == PhysicsObject::Type::box && typB == PhysicsObject::Type::box) {
             ResolveBoxPair(pair);
         }
-        else {
+        else if (typA == PhysicsObject::Type::box && typB == PhysicsObject::Type::kryg) {
             ResolveBoxSphere(pair);
+        }
+        else if (typA == PhysicsObject::Type::kryg && typB == PhysicsObject::Type::box) {
+            ResolveBoxSphere(pair);
+        }
+        else {
+            ResolveConvexPair(pair);
         }
     }
 

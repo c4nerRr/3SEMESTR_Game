@@ -7,8 +7,6 @@
 #include "raymath.h"
 
 
-
-
 PhysBox::PhysBox(Vector3 position, Vector3 halfSize, float mass, Model* model, Quaternion orientation, Color color,
     Color wireColor) : _position(position),
 _halfSize(halfSize), _mass(mass), _model(model) ,_orientation(orientation), _color(color),

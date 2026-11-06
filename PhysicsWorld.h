@@ -4,15 +4,22 @@
 
 #ifndef INC_1_SEMESTR_PHYSICSWORLD_H
 #define INC_1_SEMESTR_PHYSICSWORLD_H
+#include <format>
 #include <memory>
 #include <set>
 #include <vector>
-
 #include "raylib.h"
 #include "raymath.h"
 
 
 class PhysicsWorld {
+    struct Face {
+        Vector3 normal;
+        std::vector<int> vertexIndices;
+    };
+
+    std::vector<Vector3> _scratchPoly;
+    std::vector<Vector3> _scratchfPoky;
     public:
     using BodyId = std::uint64_t;
 
@@ -28,7 +35,7 @@ class PhysicsWorld {
     };
 
     struct PhysicsObject { //NOLINT
-        enum class Type {kryg, box}; //форма
+        enum class Type {kryg, box, convex}; //форма
         Type type = Type::kryg;
 
         Vector3 position{}; //де створити тіло
@@ -37,10 +44,16 @@ class PhysicsWorld {
 
         float radius = 0.5f; //для сфери
         Vector3 halfSize{0.5f,0.5f,0.5f}; //для коробки
+
+        std::vector<Vector3> vertices;
+        std::vector<Vector3> normals;
+
         float mass = 1.0f; //масса
         float resition = 0.0f; //коеф упругості
 
         float friction = 0.5f; //трєніє
+
+        std::vector<Face> faces;
     };
 
     struct PhyscBody {
@@ -125,6 +138,7 @@ class PhysicsWorld {
 
     void ResolveSpherePair(const BodyPair& pair);
     void ResolveBoxPair(const BodyPair& pair);
+    void ResolveConvexPair(const BodyPair& pair);
     void ResolveBoxSphere(const BodyPair& pair); //narrow phase
 
 
