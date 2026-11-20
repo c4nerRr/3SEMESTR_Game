@@ -43,6 +43,9 @@ class InputManager {
     bool PressLeftButtonMouse();
     bool PressRightButtonMouse();
 
+    bool PressShift();
+    bool PressF6();
+
     void SetIgnoreGameInput(bool ignore);
 };
 

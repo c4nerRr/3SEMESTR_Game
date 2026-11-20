@@ -110,6 +110,14 @@ bool InputManager::PressRightButtonMouse() {
    return IsMouseButtonPressed(MOUSE_RIGHT_BUTTON);
 }
 
+bool InputManager::PressShift() {
+   return IsKeyPressed(KEY_LEFT_SHIFT);
+}
+
+bool InputManager::PressF6() {
+   return IsKeyPressed(KEY_F6);
+}
+
 void InputManager::SetIgnoreGameInput(bool ignore) {
    _ignore = ignore;
 }

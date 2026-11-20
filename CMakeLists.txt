@@ -58,5 +58,9 @@ add_executable(1_SEMESTR main.cpp
         PhysBall.h
         PhysBox.cpp
         PhysBox.h
+        PhysPin.cpp
+        PhysPin.h
+        DynamicBVH.cpp
+        DynamicBVH.h
 )
 target_link_libraries(1_SEMESTR PRIVATE raylib)

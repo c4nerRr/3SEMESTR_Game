@@ -13,7 +13,47 @@
 
 #include "PhysBall.h"
 #include "PhysBox.h"
+#include "PhysPin.h"
 #include "raymath.h"
+
+namespace {
+    PhysicsWorld::BroadPhaseStats RunBvhBenchmark(bool dynamic, int movingCount ) {
+        PhysicsWorld world;
+        world.SetDynamicBroadPhase(dynamic);
+        constexpr int columns = 16;
+        constexpr int count = columns * columns;
+        std::vector<PhysicsWorld::PhyscBody*> bodies;
+        std::vector<Vector3> starts;
+        bodies.reserve(count);
+        starts.reserve(count);
+
+        for (int i = 0; i < count; ++i) {
+            PhysicsWorld::PhysicsObject config;
+
+            config.type = PhysicsWorld::PhysicsObject::Type::box;
+            config.halfSize = {0.7f, 0.7f, 0.7f};
+            config.mass = 1.0f;
+
+            config.position = {static_cast<float>(i % columns) * 1.5f,0.0f,static_cast<float>(i / columns) * 1.5f};
+
+            bodies.push_back(world.CreateBody(config));
+            starts.push_back(config.position);
+        }
+        constexpr int steps = 720; //120 s 600 ізмеряємих шагів
+        movingCount = std::clamp(movingCount, 0, count);
+        for (int step = 0; step < steps; ++step) {
+            const float t = static_cast<float>(step) / 120.0f;
+            for (int i = 0; i < movingCount; ++i) {
+                Vector3 position = starts[i];
+                position.x += 0.6f * std::sin(t + i * 0.37f);
+                position.z += 0.6f * std::cos(t * 0.7f + i * 0.19f);
+                bodies[i]->position = position;
+            }
+            world.UpdateBroadPhaseForBenchmark();
+        }
+        return world.GetBroadPhaseStats(); //копія результатів до удалєнія
+    }
+}
 
 pre_main::pre_main() : _camera(Vector3(0.0f, 50.0f, -50.0f), Vector3(0, 0, 0), Vector3(0, 1.0f, 0), _logger, _inputManager), _config(_logger), _worldEditor(_world, _camera, _inputManager)
 {
@@ -62,9 +102,9 @@ pre_main::pre_main() : _camera(Vector3(0.0f, 50.0f, -50.0f), Vector3(0, 0, 0), V
             pos, radius, mass, &_ballModel, QuaternionIdentity()));
     };
 
-    spawnBall(0.0f, 15.0f, 5.0f);  //осн
-    spawnBall(3.0f,  4.0f, 2.0f);
-    spawnBall(5.0f,  3.0f, 2.0f);
+    spawnBall(0.0f, 15.0f, massBallMain);  //осн
+    spawnBall(3.0f,  4.0f, massBall2);
+    spawnBall(5.0f,  3.0f, massBall1);
 
     const Vector3 pinHalfSize{0.5f, 1.0f, 0.5f};
     const float firstPinZ = laneCenter.z - 5.0f;
@@ -78,7 +118,7 @@ pre_main::pre_main() : _camera(Vector3(0.0f, 50.0f, -50.0f), Vector3(0, 0, 0), V
                 floorY + pinHalfSize.y,
                 firstPinZ - row * spacing
             };
-            _world.AddObject(std::make_unique<PhysBox>( pos, pinHalfSize, 1.0f, &_boxModel, QuaternionIdentity(), RAYWHITE, BLACK));
+            _world.AddObject(std::make_unique<PhysBox>( pos, pinHalfSize, kegli10mass, &_boxModel, QuaternionIdentity(), RAYWHITE, BLACK));
         }
     }
     const float largeLaneScale = 1.4f;
@@ -123,36 +163,31 @@ pre_main::pre_main() : _camera(Vector3(0.0f, 50.0f, -50.0f), Vector3(0, 0, 0), V
                 largeFirstPinZ - row * spacing
             };
 
-            _world.AddObject(std::make_unique<PhysBox>(
-                position,
-                pinHalfSize,
-                1.0f,
-                &_boxModel,
-                QuaternionIdentity(),
-                RAYWHITE,
-                BLACK
-            ));
+            _world.AddObject(std::make_unique<PhysBox>(position,pinHalfSize,kegli100Mass,&_boxModel,QuaternionIdentity(),RAYWHITE,BLACK));
         }
     }
 
-    const float largeBallRadius = 2.0f;
-    const float largeBallMass = 5.0f;
-    const float ballStartFraction = 0.6f;
 
-    const Vector3 largeBallPosition{
-        largeLaneCenter.x,
-        largeFloorY + largeBallRadius,
-        largeLaneCenter.z
-            + largeLaneSize.z * 0.5f * ballStartFraction
-    };
+    const Vector3 largeBallPosition{largeLaneCenter.x,largeFloorY + largeBallRadius,largeLaneCenter.z+ largeLaneSize.z * 0.5f * ballStartFraction};
+    _world.AddObject(std::make_unique<PhysBall>(largeBallPosition,largeBallRadius,largeBallMass,&_ballModel,QuaternionIdentity()));
 
-    _world.AddObject(std::make_unique<PhysBall>(
-        largeBallPosition,
-        largeBallRadius,
-        largeBallMass,
-        &_ballModel,
-        QuaternionIdentity()
-    ));
+    //-----
+    //краще нічого не чіпать з кеглями бо там на чєсному слові
+    const Vector3 dop2Center{0.0f, 8.0f, 80.0f};
+    const Vector3 dop2HalfSize{12.0f, 0.5f, 18.0f};
+
+    const float dop2FloorY = dop2Center.y + dop2HalfSize.y;
+
+    _world.AddObject(std::make_unique<PhysBox>(dop2Center,dop2HalfSize,0.0f,&_boxModel,QuaternionIdentity(),DARKGRAY,LIGHTGRAY));
+
+    for (int row = 0; row < 4; ++row) {
+        for (int col = 0; col <= row; ++col) {
+            const Vector3 position{dop2Center.x + (col - row * 0.5f) * 1.5f,dop2FloorY + 1.0f,dop2Center.z + 5.0f + row * 1.5f};
+
+            _world.AddObject(std::make_unique<PhysPin>(position,Vector3{0.5f, 1.0f, 0.5f},Dop2Kegli,&_boxModel,QuaternionIdentity(),RAYWHITE,BLACK));
+        }
+    }
+    _world.AddObject(std::make_unique<PhysBall>(Vector3{dop2Center.x,dop2FloorY + 1.0f,dop2Center.z - 10.0f},1.0f,Dop2BallMass,&_ballModel,QuaternionIdentity()));
 }
 
 pre_main::~pre_main() {
@@ -181,6 +216,36 @@ void pre_main::Run() {
                 else {
                     appState = AppState::EDITOR;
                 }
+            }
+            if (_inputManager.PressShift()) {
+                const auto& stats = _phys.GetBroadPhaseStats();
+                _logger.Log(TextFormat(
+                    "BVH %s: %.4f ms, pairs %.1f, samples %llu",
+                    _phys.UsesDynamicBroadPhase() ? "dynamic" : "rebuild",
+                    stats.AverageMs(),
+                    stats.AveragePairs(),
+                    static_cast<unsigned long long>(stats.samples)
+                ));
+                _phys.SetDynamicBroadPhase(
+                    !_phys.UsesDynamicBroadPhase()
+                );
+                _logger.Log(
+                    _phys.UsesDynamicBroadPhase()
+                        ? "BVH mode: DYNAMIC"
+                        : "BVH mode: REBUILD"
+                );
+            }
+            if (_inputManager.PressF6()) {
+                _logger.Log("BVH benchmark started");
+
+                for (const int moving : {8, 256}) {
+                    for (const bool dynamic : {false, true}) {
+                        const auto stats = RunBvhBenchmark(dynamic, moving);
+                        _logger.Log(TextFormat("moving=%d/256, %s: %.4f ms, pairs %.1f, samples %llu",moving,dynamic ? "dynamic" : "rebuild",stats.AverageMs(),stats.AveragePairs(),static_cast<unsigned long long>(stats.samples)));
+                       //час, кількість кандидатів і число вимірюваних шагів
+                    }
+                }
+                _logger.Log("BVH benchmark finished");
             }
 
             _camera.Update(deltaTime);

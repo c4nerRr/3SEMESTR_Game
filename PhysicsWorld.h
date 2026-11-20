@@ -7,7 +7,10 @@
 #include <format>
 #include <memory>
 #include <set>
+#include <unordered_map>
 #include <vector>
+
+#include "DynamicBVH.h"
 #include "raylib.h"
 #include "raymath.h"
 
@@ -20,6 +23,8 @@ class PhysicsWorld {
 
     std::vector<Vector3> _scratchPoly;
     std::vector<Vector3> _scratchfPoky;
+
+
     public:
     using BodyId = std::uint64_t;
 
@@ -35,7 +40,7 @@ class PhysicsWorld {
     };
 
     struct PhysicsObject { //NOLINT
-        enum class Type {kryg, box, convex}; //форма
+        enum class Type {kryg, box, convex, capsulate, compound}; //форма
         Type type = Type::kryg;
 
         Vector3 position{}; //де створити тіло
@@ -54,6 +59,9 @@ class PhysicsWorld {
         float friction = 0.5f; //трєніє
 
         std::vector<Face> faces;
+
+        float height = 1.0f;
+        std::vector<PhysicsObject> subShapes;
     };
 
     struct PhyscBody {
@@ -74,6 +82,17 @@ class PhysicsWorld {
         Matrix invInertiaTensorBody{}; //I_body^-1 (константа)
         Matrix invInertiaTensorWorld{}; //I_world^-1 = R * I_body^-1 * R^T (перерах)
     };
+
+    struct DynamicEntry {
+        int leaf; //індекс листа в динам. дереві
+        PhyscBody* body; //настояще фіз. тіло
+    };
+    DynamicBVH _dynamicBVH; //зберігається мєжду шагами фізики
+    std::unordered_map<BodyId, DynamicEntry> _dynEntries; //дозволить найти лист або тіло по айді
+    std::vector<std::pair<BodyId, BodyId>> _dynamicPairs;
+    bool _useDynamicBVH = false;
+    void BroadPhaseStatic(); //минула реалізація з перестройкой
+    void BroadPhaseDynamic(); //обнова постійного дерева
     private:
 
     static constexpr float kFixedDt = 1.0f / 120.0f; //фіксований крок фізики
@@ -140,6 +159,7 @@ class PhysicsWorld {
     void ResolveBoxPair(const BodyPair& pair);
     void ResolveConvexPair(const BodyPair& pair);
     void ResolveBoxSphere(const BodyPair& pair); //narrow phase
+    void ResolveCompoundPair(const BodyPair& pair);
 
 
     void PrepareContacts(float dt);
@@ -172,6 +192,21 @@ class PhysicsWorld {
     };
     [[nodiscard]] RayHit Raycast(Ray ray) const;
 
+    struct BroadPhaseStats {
+        std::uint64_t samples = 0; //число ізмєряних шагов
+        double totalMs = 0.0; //сумарний час широкої фази в мілісек
+        double totalPairs = 0.0; //сумарна колькість потенціальних пар
+        [[nodiscard]] double AverageMs() const;
+        [[nodiscard]] double AveragePairs() const;
+    };
+    private:
+    BroadPhaseStats _broadStats; //тіпа накоплєніе ізменєнія тєкущего рєжима...
+    int _broadWarmup = 120; //перші 120 викликів для статистики
+    public:
+    void SetDynamicBroadPhase(bool enabled);
+    bool UsesDynamicBroadPhase() const;
+    const BroadPhaseStats& GetBroadPhaseStats() const;
+    void UpdateBroadPhaseForBenchmark();
 };
 
 

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <complex>
 #include <cfloat>
+#include <chrono>
 
 #include "raymath.h"
 
@@ -129,6 +130,7 @@ namespace {
 
 //----------------------------------------------------------------------------
 
+
 void PhysicsWorld::RegisterContact(const PhyscBody &a, const PhyscBody &b) {
     const BodyId first = std::min(a.id, b.id);
     const BodyId second = std::max(a.id, b.id);
@@ -155,7 +157,7 @@ void PhysicsWorld::FinishContactEvents() {
 
 //-----------------------------це вже тут у мене BVH (broad phase)
 
-BoundingBox PhysicsWorld::GetBodyBounds(const PhyscBody &body) const { //для дерева
+BoundingBox PhysicsWorld::GetBodyBounds(const PhyscBody &body) const { //для дерева NOLINT
     Vector3 extent {}; //для коробки це відставнь від центру до граней по х у з
 
     if (body.config.type == PhysicsObject::Type::kryg) {
@@ -188,6 +190,15 @@ BoundingBox PhysicsWorld::GetBodyBounds(const PhyscBody &body) const { //для 
             maxP = Vector3Max(maxP, worldPos);
         }
         return {minP, maxP};
+    }
+    else if (body.config.type == PhysicsObject::Type::compound) {
+        float boundRadius = 0.0f;
+
+        for (const auto& part : body.config.subShapes) {
+            const float reach = Vector3Length(part.position) + part.height * 0.5f+ part.radius;
+            boundRadius = std::max(boundRadius, reach);
+        }
+        extent = {boundRadius, boundRadius, boundRadius};
     }
     const Vector3 min = Vector3Subtract(body.position, extent);
     const Vector3 max = Vector3Add(body.position, extent);
@@ -258,7 +269,7 @@ void PhysicsWorld::FindPairs(int a, int b) {
     }
 }
 
-void PhysicsWorld::BroadPhase() { //фізічєскій шаг
+void PhysicsWorld::BroadPhaseStatic() { //фізічєскій шаг
     _candidates.clear();
     _nodes.clear();
 
@@ -275,6 +286,46 @@ void PhysicsWorld::BroadPhase() { //фізічєскій шаг
 
     const int root = static_cast<int>(_nodes.size()) - 1; //корінь - останній
     FindPairs(root, root); //шукаємо ВСІ ПАРИ в мірє , починаючи з корня
+}
+
+void PhysicsWorld::BroadPhaseDynamic() {
+    _candidates.clear();
+    for (const auto& body : _body) {
+        const BoundingBox bounds = GetBodyBounds(*body);
+          auto it = _dynEntries.find(body->id);
+        if (it == _dynEntries.end()) {
+            const int leaf = _dynamicBVH.Insert(body->id, bounds);
+            _dynEntries.emplace( body->id, DynamicEntry{leaf, body.get()}
+            );
+        }
+        else {
+            _dynamicBVH.Update(it->second.leaf, bounds);
+        }
+    }
+    _dynamicBVH.GetPairs(_dynamicPairs);
+    for (const auto& pair : _dynamicPairs) {
+        _candidates.push_back({_dynEntries.at(pair.first).body,_dynEntries.at(pair.second).body});
+    }
+}
+
+void PhysicsWorld::BroadPhase() {
+    const auto start = std::chrono::steady_clock::now();
+    if (_useDynamicBVH) {
+        BroadPhaseDynamic();
+    }
+    else {
+        BroadPhaseStatic();
+    }
+    const double elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+
+    if (_broadWarmup > 0) {
+        --_broadWarmup;
+        return;
+    }
+
+    ++_broadStats.samples;
+    _broadStats.totalMs += elapsed;
+    _broadStats.totalPairs += static_cast<double>(_candidates.size());
 }
 
 
@@ -296,6 +347,76 @@ void PhysicsWorld::ApplyContactImpulse(PhyscBody &a, PhyscBody &b, Vector3 conta
     c.depth = depth;
     _contacts.push_back(c);
     RegisterContact(a,b);
+}
+
+void PhysicsWorld::ResolveCompoundPair(const BodyPair &pair) { //TODO: карточний домік а не функція. постижусь і перепишу колись навєрно
+        using Type = PhysicsObject::Type;
+
+        auto makeShapes = [](const PhyscBody& body) {
+            std::vector<PhyscBody> shapes;
+
+            if (body.config.type != Type::compound) {
+                shapes.push_back(body);
+                return shapes;
+            }
+            constexpr int samples = 5;
+            shapes.reserve(body.config.subShapes.size() * samples);
+            for (const auto& part : body.config.subShapes) {
+                if (part.type != Type::capsulate)
+                    continue;
+                for (int i = 0; i < samples; ++i) {
+                    const float t = static_cast<float>(i) / (samples - 1);
+
+                    Vector3 local{0.0f,-part.height * 0.5f + part.height * t,0.0f};
+
+                    local = Vector3Add(part.position,Vector3RotateByQuaternion(local, part.orientation));
+
+                    PhyscBody sphere{};
+
+                    sphere.id = body.id;
+                    sphere.config.type = Type::kryg;
+                    sphere.config.radius = part.radius;
+
+                    sphere.position = Vector3Add(
+                        body.position,
+                        Vector3RotateByQuaternion(local, body.orientation)
+                    );
+                    shapes.push_back(sphere);
+                }
+            }
+            return shapes;
+        };
+    auto shapesA = makeShapes(*pair.first);
+    auto shapesB = makeShapes(*pair.second);
+
+    for (auto& a : shapesA) {
+        for (auto& b : shapesB) {
+            const size_t firstContact = _contacts.size();
+
+            if (a.config.type == Type::kryg &&
+                b.config.type == Type::kryg) {
+                ResolveSpherePair({&a, &b});
+                }
+            else if (
+                (a.config.type == Type::kryg &&
+                 b.config.type == Type::box) ||
+                (a.config.type == Type::box &&
+                 b.config.type == Type::kryg)
+            ) {
+                ResolveBoxSphere({&a, &b});
+            }
+
+            for (size_t i = firstContact; i < _contacts.size(); ++i) {
+                auto& contact = _contacts[i];
+
+                contact.a = contact.a == &a
+                    ? pair.first : pair.second;
+
+                contact.b = contact.b == &a
+                    ? pair.first : pair.second;
+            }
+        }
+    }
 }
 
 void PhysicsWorld::ResolveSpherePair(const BodyPair &pair) {
@@ -592,8 +713,6 @@ void PhysicsWorld::ResolveConvexPair(const BodyPair &pair) {
     }
 }
 
-
-
 void PhysicsWorld::ResolveBoxSphere(const BodyPair &pair) {
     PhyscBody* boxBody = pair.first;
     PhyscBody* sphereBody = pair.second;
@@ -661,6 +780,7 @@ void PhysicsWorld::ResolveBoxSphere(const BodyPair &pair) {
 
     ApplyContactImpulse(*boxBody, *sphereBody, p, n, depth);
 }
+
 
 
 //------------------------------------------------------
@@ -809,6 +929,9 @@ PhysicsWorld::PhyscBody * PhysicsWorld::CreateBody(const PhysicsObject &objectr)
         else if (objectr.type == PhysicsObject::Type::kryg) {
             c->invInertiaTensorBody = CalcSphereInertia(objectr.mass, objectr.radius);
         }
+        else if (objectr.type == PhysicsObject::Type::compound) {
+            c->invInertiaTensorBody = CalculBoxInertia(objectr.mass,Vector3{0.5f, 1.0f, 0.5f});
+        }
     }
 
     // I_world^-1 = R * I_body^-1 * R^T
@@ -824,11 +947,16 @@ PhysicsWorld::PhyscBody * PhysicsWorld::CreateBody(const PhysicsObject &objectr)
 }
 
 void PhysicsWorld::DestroyBody(PhyscBody *body) {
-    const auto it  = std::find_if(_body.begin(), _body.end(), [body](const auto& candidate) {
+    const auto it  = std::ranges::find_if(_body, [body](const auto& candidate) {
        return candidate.get() == body;
     });
     if (it == _body.end()) {
         return;
+    }
+    auto dynamicIt = _dynEntries.find(body->id);
+    if (dynamicIt != _dynEntries.end()) {
+        _dynamicBVH.Remove(dynamicIt->second.leaf);
+        _dynEntries.erase(dynamicIt);
     }
 
     const BodyId removeId = (*it)->id;
@@ -917,6 +1045,11 @@ void PhysicsWorld::StepFixed(const float dt) {
         const auto typA = pair.first->config.type;
         const auto typB = pair.second->config.type;
 
+        if (typA == PhysicsObject::Type::compound || typB == PhysicsObject::Type::compound) {
+            ResolveCompoundPair(pair);
+            continue;
+        }
+
         if (typA == PhysicsObject::Type::kryg && typB == PhysicsObject::Type::kryg) {
             ResolveSpherePair(pair);
         }
@@ -934,11 +1067,9 @@ void PhysicsWorld::StepFixed(const float dt) {
         }
     }
 
-    //контакти на рівні швидкостей
     PrepareContacts(dt);
     SolveContacts();
 
-    //швидкості консистентні, інтегрую позицію та орієнтацію
     for (auto& c : _body) {
         if (c->invertMass <= 0.0f) {
             continue;
@@ -999,3 +1130,31 @@ PhysicsWorld::RayHit PhysicsWorld::Raycast(Ray ray) const {
     return closestHit;
 }
 
+double PhysicsWorld::BroadPhaseStats::AverageMs() const {
+    if (samples)
+        return totalMs / samples; //NOLINT
+    else
+        return 0.0;
+}
+
+double PhysicsWorld::BroadPhaseStats::AveragePairs() const {
+    return samples ? totalPairs / samples : 0.0; //NOLINT
+}
+
+void PhysicsWorld::SetDynamicBroadPhase(bool enabled) {
+    _useDynamicBVH = enabled;
+    _broadStats = {};
+    _broadWarmup = 120;
+}
+
+bool PhysicsWorld::UsesDynamicBroadPhase() const {
+    return _useDynamicBVH;
+}
+
+const PhysicsWorld::BroadPhaseStats& PhysicsWorld::GetBroadPhaseStats() const {
+    return _broadStats;
+}
+
+void PhysicsWorld::UpdateBroadPhaseForBenchmark() {
+    BroadPhase();
+}
